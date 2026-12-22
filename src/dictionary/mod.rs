@@ -115,6 +115,9 @@ impl<const K: usize> WordTable<K> {
 
     /// Among `words`, which all start with the same `position` characters, finds those whose next
     /// character has this code.
+    ///
+    /// This is the hottest function. `binary_search_by_key` then `partition_point` on each side
+    /// would be simpler, but made estimates of typical passwords 60% slower.
     fn narrow(&self, words: &mut Range<usize>, position: usize, code: u8) {
         if position == 0 {
             // `words` are all the words: this would be the slowest search
