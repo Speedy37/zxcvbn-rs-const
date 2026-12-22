@@ -2,6 +2,7 @@
 
 mod alphabet;
 
+use core::cmp::Ordering;
 use core::ops::Range;
 
 /// A list of common words.
@@ -121,8 +122,22 @@ impl<const K: usize> WordTable<K> {
             *words = start(usize::from(code))..start(usize::from(code) + 1);
             return;
         }
-        words.start = partition_point(words.clone(), |word| self.code(word, position) < code);
-        words.end = partition_point(words.clone(), |word| self.code(word, position) == code);
+        // a single search is enough if no word matches, or else to get closer to both ends
+        let Range { mut start, mut end } = *words;
+        while start < end {
+            let middle = start + (end - start) / 2;
+            match self.code(middle, position).cmp(&code) {
+                Ordering::Less => start = middle + 1,
+                Ordering::Greater => end = middle,
+                Ordering::Equal => {
+                    start = partition_point(start..middle, |word| self.code(word, position) < code);
+                    end =
+                        partition_point(middle + 1..end, |word| self.code(word, position) == code);
+                    break;
+                }
+            }
+        }
+        *words = start..end;
     }
 
     /// Among `words`, which all start with the same `len` characters, finds the one that has no
