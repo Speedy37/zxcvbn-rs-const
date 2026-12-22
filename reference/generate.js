@@ -8,11 +8,17 @@ const root = path.join(__dirname, '..');
 const REFERENCE_YEAR = 2026;
 const PASSWORD_COUNT = 1500;
 
+function replace(text, from, to) {
+  if (text.split(from).length !== 2) throw new Error(`unexpected zxcvbn.js: ${from}`);
+  return text.replace(from, () => to);
+}
+
 // The bundle ends by returning its main module, number 4. Return its `require` instead,
 // to reach the other modules.
 const source = fs.readFileSync(path.join(__dirname, 'zxcvbn.js'), 'utf8');
-const patched = source.replace('},{},[4])(4)', '},{},[4])');
-if (patched === source) throw new Error('unexpected zxcvbn.js');
+let patched = replace(source, '},{},[4])(4)', '},{},[4])');
+// Deliberate difference: the original stops at 2019.
+patched = replace(patched, String.raw`/19\d\d|200\d|201\d/g`, String.raw`/19\d\d|20\d\d/g`);
 const bundle = { exports: {} };
 new Function('module', 'exports', patched)(bundle, bundle.exports);
 const [graphs, , lists, zxcvbn, matching, scoring] = [1, 2, 3, 4, 5, 6].map((i) => bundle.exports(i));

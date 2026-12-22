@@ -27,6 +27,7 @@ The `serde` feature implements `Serialize` for the results.
 ## Differences with the JavaScript version
 
 - Only the first 100 characters of a password are taken into account.
+- Years from 2020 to 2099 are recent years too, instead of only those from 1900 to 2019.
 - The current year is not read from the clock: see `Estimator::reference_year`.
 - Words like `constructor`, which are properties of JavaScript objects, are not in every dictionary.
 

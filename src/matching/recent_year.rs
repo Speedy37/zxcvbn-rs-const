@@ -1,4 +1,4 @@
-//! Years from 1900 to 2019.
+//! Years from 1900 to 2099.
 
 use super::{Match, Pattern, parse_digits};
 use alloc::vec::Vec;
@@ -10,7 +10,7 @@ pub(super) fn find(password: &[char]) -> Vec<Match> {
     let mut start = 0;
     while let Some(digits) = password.get(start..start + LEN) {
         match parse_digits(digits) {
-            Some(year @ 1900..=2019) => {
+            Some(year @ 1900..=2099) => {
                 matches.push(Match {
                     start,
                     end: start + LEN,
