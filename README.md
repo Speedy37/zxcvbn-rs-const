@@ -30,11 +30,14 @@ Time to estimate a password, with its feedback:
 
 | Password                               | This crate | `zxcvbn` 3.1.2 | JavaScript |
 | -------------------------------------- | ---------: | -------------: | ---------: |
-| `password1`                            |     7.7 µs |          40 µs |     173 µs |
-| `r0sebudmaelstrom11/20/91aaaa`         |      21 µs |         340 µs |   2,200 µs |
-| 100 letters and spaces (common words)  |      93 µs |       5,700 µs |  23,000 µs |
-| Slowest 100 characters found[^slowest] |     440 µs |      11,000 µs |  47,000 µs |
-| First call, `password1`                |    0.14 ms |          13 ms |      69 ms |
+| `password1`                            |     6.2 µs |          40 µs |     173 µs |
+| `r0sebudmaelstrom11/20/91aaaa`         |      18 µs |         320 µs |   2,200 µs |
+| 100 letters and spaces (common words)  |      91 µs |       5,400 µs |  21,000 µs |
+| Slowest 100 characters found[^slowest] |     420 µs |     500,000 µs |      6.3 s |
+| First call, `password1`                |    0.08 ms |          10 ms |      55 ms |
+
+The slowest password has many characters that can replace letters. The others search all of it again
+for each combination of replacements, while this crate only follows those that can give a word.
 
 This crate has nothing to set up: its first call is only slower because the system maps the code and
 the parts of the tables that it uses. The others first build their dictionaries, and JavaScript also
@@ -45,7 +48,7 @@ Size:
 |                                        | This crate | `zxcvbn` 3.1.2 | JavaScript |
 | -------------------------------------- | ---------: | -------------: | ---------: |
 | Added to a native program              |     1.0 MB |         3.2 MB |          - |
-| WebAssembly module or script, gzipped  |     598 kB |         905 kB |     398 kB |
+| WebAssembly module or script, gzipped  |     600 kB |         905 kB |     398 kB |
 
 Measured in December 2026 on an AMD Ryzen 9 5950X, on Linux (WSL 2), with Rust 1.100 and Node.js 22.
 Times are the best of several runs, except for the first call, which is the median of new processes.
@@ -60,29 +63,29 @@ For a password of `n` characters:
 | Common words, also reversed            | `O(n)`: words have at most 24 characters                      |
 | Words with replaced letters            | `O(n)`, times the ways to read the characters as a word       |
 | Keyboard patterns, sequences and years | `O(n)`                                                        |
-| Dates                                  | `O(n²)` if there are only digits                              |
+| Dates                                  | `O(n)`, then `O(d log d)` for the `d` dates found             |
 | Repeats                                | `O(n²)` in general, `O(n³)` at worst                          |
 | Easiest sequence of these patterns     | `O(n² s²)`, with `s` the number of sequences kept at each end |
 
 `s` could reach `n`, but it stays small: each additional part multiplies the guesses by 10,000.
 
-In practice, the time grows at most like `n²`, and is bounded as only the first 100 characters are
+In practice, the time grows about like `n²` at most, and is bounded as only the first 100 characters are
 taken into account, unless `Estimator::max_len` is changed:
 
 | Password                   | 12 characters |    25 |     50 |    100 |
 | -------------------------- | ------------: | ----: | -----: | -----: |
-| Common words               |          5 µs | 11 µs |  27 µs |  90 µs |
-| Random                     |          5 µs | 11 µs |  22 µs |  58 µs |
-| Digits, with many dates    |         15 µs | 42 µs |  81 µs | 240 µs |
-| `aaaa…`                    |          9 µs | 26 µs |  64 µs | 210 µs |
-| All replacement characters |          9 µs | 72 µs | 163 µs | 218 µs |
-| Slowest found[^slowest]    |         15 µs | 38 µs |  95 µs | 404 µs |
+| Common words               |          6 µs | 12 µs |  28 µs |  93 µs |
+| Random                     |          5 µs | 10 µs |  21 µs |  56 µs |
+| Digits, with many dates    |         15 µs | 41 µs |  74 µs | 211 µs |
+| `aaaa…`                    |          9 µs | 26 µs |  66 µs | 215 µs |
+| All replacement characters |          9 µs | 73 µs | 163 µs | 202 µs |
+| Slowest found[^slowest]    |          8 µs | 23 µs |  83 µs | 404 µs |
 
 [^slowest]: By a random search among passwords of 100 characters, mostly made of `1`. It is the first
     one of the slow passwords in `reference/generate.js`.
 
 Words given by the caller are searched like the common ones, but neither their number nor their length
-is limited: 300 words chosen to be slow can take 7 ms. Do not give long texts written by the user.
+is limited: 300 words chosen to be slow can take 6 ms. Do not give long texts written by the user.
 
 ## Differences with the JavaScript version
 

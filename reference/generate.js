@@ -65,9 +65,10 @@ const passwords = new Set(['', 'a', 'password', 'Password', 'PASSWORD', 'p4$$w0r
 while (passwords.size < PASSWORD_COUNT) {
   passwords.add(Array.from({ length: 1 + random(4) }, () => pick(PARTS)()).join(''));
 }
-// Slow for their length. The first one is the slowest found by a random search: `1` is in dates,
-// common passwords and l33t words.
+// Slow for their length. The first one is the slowest found by a random search, the second one was
+// before some optimizations: `1` is in dates, common passwords and l33t words.
 for (const password of [
+  '|@[<z69!69!|x%%%%111148111511110411711741117154144401471111111411715111114711111114117151111021({5$+',
   '1o14411332211111191121113011191121113111322211112311111111111111111111112311111111111111111111111112',
   '1'.repeat(100),
   '1991120419'.repeat(10),
