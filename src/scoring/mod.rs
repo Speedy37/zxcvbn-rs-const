@@ -58,6 +58,37 @@ struct Best<'a> {
     guesses: f64,
 }
 
+/// For each end, the best sequences by increasing length. They are all in the same list, to avoid an
+/// allocation for each end.
+struct BestSequences<'a> {
+    sequences: Vec<Best<'a>>,
+    /// For each end, the index after its last sequence.
+    ends: Vec<usize>,
+}
+
+impl<'a> BestSequences<'a> {
+    /// There is no sequence at the start of the password.
+    fn new(password_len: usize) -> Self {
+        let mut ends = Vec::with_capacity(password_len + 1);
+        ends.push(0);
+        BestSequences {
+            sequences: Vec::with_capacity(password_len),
+            ends,
+        }
+    }
+
+    /// Adds the sequences for the next end.
+    fn push(&mut self, sequences: &[Best<'a>]) {
+        self.sequences.extend_from_slice(sequences);
+        self.ends.push(self.sequences.len());
+    }
+
+    fn ending_at(&self, end: usize) -> &[Best<'a>] {
+        let from = end.checked_sub(1).map_or(0, |previous| self.ends[previous]);
+        &self.sequences[from..self.ends[end]]
+    }
+}
+
 /// The guesses of a sequence that depend on its length only.
 #[derive(Clone, Copy)]
 struct LenCost {
@@ -96,11 +127,10 @@ fn easiest_sequence(password_len: usize, mut parts: Vec<Part>) -> Estimate {
     let costs = len_costs(password_len);
     let brute_force: Vec<f64> = (0..=password_len).map(guesses::of_brute_force).collect();
 
-    // for each end, the best sequences by increasing length
-    let mut best: Vec<Vec<Best>> = Vec::with_capacity(password_len + 1);
-    best.push(Vec::new());
+    let mut best = BestSequences::new(password_len);
+    // reused, as this is filled for each end
+    let mut sequences = Vec::new();
     for (end, parts) in (1..=password_len).map(|end| (end, ending_at(&parts, end))) {
-        let mut sequences = Vec::new();
         for part in parts {
             let start = part.found.start;
             add_part(
@@ -109,20 +139,24 @@ fn easiest_sequence(password_len: usize, mut parts: Vec<Part>) -> Estimate {
                 Some(part),
                 start,
                 part.guesses,
-                &best[start],
+                best.ending_at(start),
             );
         }
         for start in 0..end {
             // two brute force parts in a row are always worse than a single one
-            let previous = best[start].iter().filter(|best| best.last.is_some());
+            let previous = best
+                .ending_at(start)
+                .iter()
+                .filter(|best| best.last.is_some());
             let guesses = brute_force[end - start];
             add_part(&mut sequences, &costs, None, start, guesses, previous);
         }
-        best.push(sequences);
+        best.push(&sequences);
+        sequences.clear();
     }
 
     let easiest = |end: usize| {
-        best[end]
+        best.ending_at(end)
             .iter()
             .min_by(|a, b| a.guesses.total_cmp(&b.guesses))
     };
@@ -133,7 +167,7 @@ fn easiest_sequence(password_len: usize, mut parts: Vec<Part>) -> Estimate {
         };
     };
     let guesses = last.guesses;
-    let mut sequence = Vec::new();
+    let mut sequence = Vec::with_capacity(last.len);
     let mut end = password_len;
     loop {
         sequence.push(last.last.cloned().unwrap_or_else(|| Part {
@@ -146,7 +180,8 @@ fn easiest_sequence(password_len: usize, mut parts: Vec<Part>) -> Estimate {
         }));
         end = last.start;
         // there is one for each sequence that was extended, and none at the start of the password
-        let Some(previous) = best[end].iter().find(|best| best.len == last.len - 1) else {
+        let mut previous = best.ending_at(end).iter();
+        let Some(previous) = previous.find(|best| best.len == last.len - 1) else {
             break;
         };
         last = previous;

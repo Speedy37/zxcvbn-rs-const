@@ -5,8 +5,7 @@ use alloc::vec::Vec;
 
 const LEN: usize = 4;
 
-pub(super) fn find(password: &[char]) -> Vec<Match> {
-    let mut matches = Vec::new();
+pub(super) fn find(password: &[char], matches: &mut Vec<Match>) {
     let mut start = 0;
     while let Some(digits) = password.get(start..start + LEN) {
         match parse_digits(digits) {
@@ -21,5 +20,4 @@ pub(super) fn find(password: &[char]) -> Vec<Match> {
             _ => start += 1,
         }
     }
-    matches
 }

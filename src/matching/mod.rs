@@ -88,14 +88,15 @@ pub(crate) fn find_matches(
     user_inputs: &UserInputs,
     reference_year: i32,
 ) -> Vec<Match> {
-    let mut matches = dictionary::find(password, user_inputs);
-    matches.extend(dictionary::find_reversed(password, user_inputs));
-    matches.extend(leet::find(password, user_inputs));
-    matches.extend(spatial::find(password));
-    matches.extend(repeat::find(password));
-    matches.extend(sequence::find(password));
-    matches.extend(recent_year::find(password));
-    matches.extend(date::find(password, reference_year));
+    let mut matches = Vec::new();
+    dictionary::find(password, user_inputs, &mut matches);
+    dictionary::find_reversed(password, user_inputs, &mut matches);
+    leet::find(password, user_inputs, &mut matches);
+    spatial::find(password, &mut matches);
+    repeat::find(password, &mut matches);
+    sequence::find(password, &mut matches);
+    recent_year::find(password, &mut matches);
+    date::find(password, reference_year, &mut matches);
     // stable: scoring depends on the order of the matches that cover the same characters
     matches.sort_by_key(|m| (m.start, m.end));
     matches

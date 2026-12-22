@@ -74,21 +74,20 @@ impl Estimator {
     /// Estimates the strength of a password.
     #[must_use]
     pub fn estimate<'p>(&self, password: &'p str) -> Estimate<'p> {
-        let (offsets, characters): (Vec<usize>, Vec<char>) =
-            password.char_indices().take(MAX_LEN).unzip();
-        let offset = |index: usize| offsets.get(index).copied();
+        let mut characters = Vec::with_capacity(password.len().min(MAX_LEN));
+        characters.extend(password.chars().take(MAX_LEN));
 
         let scoring::Estimate { guesses, parts } =
             scoring::estimate(&characters, &self.user_inputs, self.reference_year);
-        let end = password
-            .char_indices()
-            .nth(characters.len())
-            .map_or(password.len(), |(i, _)| i);
+        // the parts are consecutive
+        let mut end = 0;
         let matches = parts
             .into_iter()
             .map(|part| {
-                let start = offset(part.found.start).unwrap_or(end);
-                let range = start..offset(part.found.end).unwrap_or(end);
+                let start = end;
+                let part_characters = &characters[part.found.start..part.found.end];
+                end += part_characters.iter().map(|c| c.len_utf8()).sum::<usize>();
+                let range = start..end;
                 Match {
                     token: &password[range.clone()],
                     range,

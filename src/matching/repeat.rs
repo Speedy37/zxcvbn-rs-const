@@ -3,8 +3,7 @@
 use super::{Match, Pattern};
 use alloc::vec::Vec;
 
-pub(super) fn find(password: &[char]) -> Vec<Match> {
-    let mut matches = Vec::new();
+pub(super) fn find(password: &[char], matches: &mut Vec<Match>) {
     let mut start = 0;
     while start < password.len() {
         let Some((base_len, count)) = repeated_prefix(&password[start..]) else {
@@ -19,7 +18,6 @@ pub(super) fn find(password: &[char]) -> Vec<Match> {
         });
         start = end;
     }
-    matches
 }
 
 /// Finds the length of the group repeated at the start of `text`, and how many times it is there.

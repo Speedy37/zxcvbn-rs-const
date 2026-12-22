@@ -6,11 +6,10 @@ use alloc::vec::Vec;
 /// Characters further apart are not a sequence.
 const MAX_DELTA: u32 = 5;
 
-pub(super) fn find(password: &[char]) -> Vec<Match> {
+pub(super) fn find(password: &[char], matches: &mut Vec<Match>) {
     let delta =
         |i: usize| i64::from(u32::from(password[i])) - i64::from(u32::from(password[i - 1]));
 
-    let mut matches = Vec::new();
     let mut start = 0;
     // sequences share the character between them: `abcb` is `abc` then `cb`
     while start + 1 < password.len() {
@@ -30,5 +29,4 @@ pub(super) fn find(password: &[char]) -> Vec<Match> {
         }
         start = end - 1;
     }
-    matches
 }

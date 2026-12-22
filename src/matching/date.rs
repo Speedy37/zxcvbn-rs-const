@@ -15,7 +15,7 @@ struct Date {
     day: u8,
 }
 
-pub(super) fn find(password: &[char], reference_year: i32) -> Vec<Match> {
+pub(super) fn find(password: &[char], reference_year: i32, matches: &mut Vec<Match>) {
     // from `1191` to `11111991`
     let without_separator = substrings(password, 4..=8).filter_map(|(start, end)| {
         let date = parse_without_separator(&password[start..end], reference_year)?;
@@ -26,21 +26,17 @@ pub(super) fn find(password: &[char], reference_year: i32) -> Vec<Match> {
         let (separator, date) = parse_with_separator(&password[start..end])?;
         Some(to_match(start, end, Some(separator), date))
     });
-    let matches: Vec<Match> = without_separator.chain(with_separator).collect();
+    let dates: Vec<Match> = without_separator.chain(with_separator).collect();
 
     // `2015_06_04` also contains `15_06_04`, `5_06_04` and even `2015`: only keep the longest
     let is_inside_another = |m: &Match| {
-        matches.iter().any(|other| {
+        dates.iter().any(|other| {
             other.start <= m.start
                 && other.end >= m.end
                 && (other.start, other.end) != (m.start, m.end)
         })
     };
-    matches
-        .iter()
-        .filter(|m| !is_inside_another(m))
-        .cloned()
-        .collect()
+    matches.extend(dates.iter().filter(|m| !is_inside_another(m)).cloned());
 }
 
 /// Start and end of the substrings whose length is in `lengths`.

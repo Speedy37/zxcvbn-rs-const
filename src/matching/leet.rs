@@ -2,7 +2,7 @@
 
 use super::dictionary::{Candidates, UserInputs};
 use super::{Match, Pattern};
-use alloc::collections::BTreeSet;
+use crate::dictionary::Dictionary;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::mem;
@@ -111,20 +111,25 @@ impl Reading<'_> {
 ///
 /// There can be hundreds of ways to replace characters. To be fast, this only follows the readings
 /// that can give a word, then checks that a word is given by one of the valid substitutions.
-pub(super) fn find(password: &[char], user_inputs: &UserInputs) -> Vec<Match> {
+pub(super) fn find(password: &[char], user_inputs: &UserInputs, matches: &mut Vec<Match>) {
     let all = enumerate_substitutions(password);
     if all.is_empty() {
-        return Vec::new();
+        return;
     }
-    let mut matches = Vec::new();
+    // reused, as these are filled for each character
+    let mut readings = Vec::new();
+    let mut previous = Vec::new();
+    let mut words = Vec::new();
     for start in 0..password.len() {
-        let mut readings = vec![Reading {
+        readings.clear();
+        readings.push(Reading {
             substitutions: Substitutions::NONE,
             known: 0,
             candidates: Candidates::new(user_inputs),
-        }];
+        });
         for (end, &c) in (1..).zip(password).skip(start) {
-            for reading in mem::take(&mut readings) {
+            mem::swap(&mut readings, &mut previous);
+            for reading in previous.drain(..) {
                 reading.read(c, &mut readings);
             }
             if readings.is_empty() {
@@ -132,16 +137,39 @@ pub(super) fn find(password: &[char], user_inputs: &UserInputs) -> Vec<Match> {
             }
             // single characters are noise: `4` would be the very common word `a`
             if end - start > 1 {
-                matches.extend(to_matches(&readings, &all, start, end));
+                find_words(&readings, &all, &mut words);
+                matches.extend(words.drain(..).map(|word| word.into_match(start, end)));
             }
         }
     }
-    matches
 }
 
-/// The words given by some readings of the same characters.
-fn to_matches(readings: &[Reading], all: &[Substitutions], start: usize, end: usize) -> Vec<Match> {
-    let mut found = Vec::new();
+/// A word given by a reading.
+struct Word {
+    /// Index of the first valid substitutions that give this word.
+    order: usize,
+    substitutions: Substitutions,
+    dictionary: Dictionary,
+    rank: usize,
+}
+
+impl Word {
+    fn into_match(self, start: usize, end: usize) -> Match {
+        Match {
+            start,
+            end,
+            pattern: Pattern::Dictionary {
+                dictionary: self.dictionary,
+                rank: self.rank,
+                reversed: false,
+                substitutions: self.substitutions.to_vec(),
+            },
+        }
+    }
+}
+
+/// Adds to `words` those given by some readings of the same characters.
+fn find_words(readings: &[Reading], all: &[Substitutions], words: &mut Vec<Word>) {
     for reading in readings {
         let Reading {
             substitutions,
@@ -155,25 +183,16 @@ fn to_matches(readings: &[Reading], all: &[Substitutions], start: usize, end: us
             let Some(order) = all.iter().position(|s| s.0 & known == substitutions.0) else {
                 continue;
             };
-            let pattern = Pattern::Dictionary {
+            words.push(Word {
+                order,
+                substitutions,
                 dictionary,
                 rank,
-                reversed: false,
-                substitutions: substitutions.to_vec(),
-            };
-            found.push((
-                order,
-                Match {
-                    start,
-                    end,
-                    pattern,
-                },
-            ));
+            });
         }
     }
     // as if the substitutions were tried one after the other
-    found.sort_by_key(|(order, _)| *order);
-    found.into_iter().map(|(_, m)| m).collect()
+    words.sort_by_key(|word| word.order);
 }
 
 /// Lists the ways to replace the characters of a password by letters.
@@ -182,11 +201,13 @@ fn to_matches(readings: &[Reading], all: &[Substitutions], start: usize, end: us
 /// least one substitution in each.
 fn enumerate_substitutions(password: &[char]) -> Vec<Substitutions> {
     let mut all = vec![Substitutions::NONE];
+    let mut next = Vec::new();
+    // those of `next`, sorted
+    let mut known = Vec::new();
     for letter in LETTERS {
-        let mut next = Vec::new();
-        let mut known = BTreeSet::new();
         let mut add = |substitutions| {
-            if known.insert(substitutions) {
+            if let Err(index) = known.binary_search(&substitutions) {
+                known.insert(index, substitutions);
                 next.push(substitutions);
             }
         };
@@ -206,7 +227,9 @@ fn enumerate_substitutions(password: &[char]) -> Vec<Substitutions> {
             }
         }
         if !next.is_empty() {
-            all = next;
+            mem::swap(&mut all, &mut next);
+            next.clear();
+            known.clear();
         }
     }
     all.retain(|&substitutions| substitutions != Substitutions::NONE);

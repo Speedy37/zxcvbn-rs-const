@@ -4,15 +4,13 @@ use super::{Match, Pattern};
 use crate::keyboard::Keyboard;
 use alloc::vec::Vec;
 
-pub(super) fn find(password: &[char]) -> Vec<Match> {
-    Keyboard::ALL
-        .into_iter()
-        .flat_map(|keyboard| find_on(keyboard, password))
-        .collect()
+pub(super) fn find(password: &[char], matches: &mut Vec<Match>) {
+    for keyboard in Keyboard::ALL {
+        find_on(keyboard, password, matches);
+    }
 }
 
-fn find_on(keyboard: Keyboard, password: &[char]) -> Vec<Match> {
-    let mut matches = Vec::new();
+fn find_on(keyboard: Keyboard, password: &[char], matches: &mut Vec<Match>) {
     let mut start = 0;
     while start < password.len() {
         let mut end = start + 1;
@@ -42,5 +40,4 @@ fn find_on(keyboard: Keyboard, password: &[char]) -> Vec<Match> {
         }
         start = end;
     }
-    matches
 }

@@ -76,12 +76,12 @@ impl<'a> Candidates<'a> {
     }
 }
 
-/// Finds words, in the direction of the iterator. Returns their start, end, dictionary and rank.
+/// Finds words, in the direction of the iterator. Gives their start, end, dictionary and rank.
 fn find_words(
     text: impl Iterator<Item = char> + Clone,
     user_inputs: &UserInputs,
-) -> Vec<(usize, usize, Dictionary, usize)> {
-    let mut words = Vec::new();
+    mut found: impl FnMut(usize, usize, Dictionary, usize),
+) {
     let mut rest = text;
     for start in 0.. {
         let mut candidates = Candidates::new(user_inputs);
@@ -90,20 +90,21 @@ fn find_words(
             if candidates.is_dead_end() {
                 break;
             }
-            words.extend(candidates.words().map(|(d, rank)| (start, end, d, rank)));
+            for (dictionary, rank) in candidates.words() {
+                found(start, end, dictionary, rank);
+            }
         }
         if rest.next().is_none() {
             break;
         }
     }
-    words
 }
 
 /// Finds words.
-pub(super) fn find(password: &[char], user_inputs: &UserInputs) -> Vec<Match> {
-    find_words(password.iter().copied(), user_inputs)
-        .into_iter()
-        .map(|(start, end, dictionary, rank)| Match {
+pub(super) fn find(password: &[char], user_inputs: &UserInputs, matches: &mut Vec<Match>) {
+    let text = password.iter().copied();
+    find_words(text, user_inputs, |start, end, dictionary, rank| {
+        matches.push(Match {
             start,
             end,
             pattern: Pattern::Dictionary {
@@ -112,15 +113,15 @@ pub(super) fn find(password: &[char], user_inputs: &UserInputs) -> Vec<Match> {
                 reversed: false,
                 substitutions: Vec::new(),
             },
-        })
-        .collect()
+        });
+    });
 }
 
 /// Finds words written backwards.
-pub(super) fn find_reversed(password: &[char], user_inputs: &UserInputs) -> Vec<Match> {
-    find_words(password.iter().rev().copied(), user_inputs)
-        .into_iter()
-        .map(|(start, end, dictionary, rank)| Match {
+pub(super) fn find_reversed(password: &[char], user_inputs: &UserInputs, matches: &mut Vec<Match>) {
+    let text = password.iter().rev().copied();
+    find_words(text, user_inputs, |start, end, dictionary, rank| {
+        matches.push(Match {
             start: password.len() - end,
             end: password.len() - start,
             pattern: Pattern::Dictionary {
@@ -129,6 +130,6 @@ pub(super) fn find_reversed(password: &[char], user_inputs: &UserInputs) -> Vec<
                 reversed: true,
                 substitutions: Vec::new(),
             },
-        })
-        .collect()
+        });
+    });
 }
