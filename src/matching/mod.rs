@@ -26,7 +26,6 @@ pub(crate) struct Match {
 
 /// What makes a part of a password predictable.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[non_exhaustive]
 pub enum Pattern {
     /// Nothing predictable: every possibility has to be tried.

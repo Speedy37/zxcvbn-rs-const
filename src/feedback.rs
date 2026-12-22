@@ -5,7 +5,6 @@ use core::fmt;
 
 /// Advice to choose a better password.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[non_exhaustive]
 pub struct Feedback {
     /// What is wrong with the password.
@@ -18,7 +17,6 @@ macro_rules! messages {
     ($(#[$attribute:meta])* $name:ident { $($variant:ident => $message:literal,)* }) => {
         $(#[$attribute])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-        #[cfg_attr(feature = "serde", derive(serde::Serialize))]
         #[non_exhaustive]
         pub enum $name {
             $(#[doc = $message] $variant,)*

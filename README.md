@@ -18,11 +18,9 @@ assert_eq!(
 );
 ```
 
-- No required dependencies, `no_std`, no unsafe code.
+- No dependencies, `no_std`, no unsafe code.
 - Dictionaries are packed at build time into static tables: no setup on first use.
 - Same results as the JavaScript version, which the tests use as a reference.
-
-The `serde` feature implements `Serialize` for the results.
 
 ## Benchmarks
 

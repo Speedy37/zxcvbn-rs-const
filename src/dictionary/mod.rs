@@ -7,7 +7,6 @@ use core::ops::Range;
 
 /// A list of common words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum Dictionary {
     /// Common passwords.
     Passwords,

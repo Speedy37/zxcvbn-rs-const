@@ -16,7 +16,6 @@ const NO_ROW: u8 = u8::MAX;
 
 /// The layout of a keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum Keyboard {
     /// The most common layout.
     Qwerty,

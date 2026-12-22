@@ -1,6 +1,5 @@
 /// Strength of a password, from the number of guesses it needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub enum Score {
     /// Too guessable: fewer than 10^3 guesses.
     Zero = 0,

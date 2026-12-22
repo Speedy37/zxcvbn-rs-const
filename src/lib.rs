@@ -140,7 +140,6 @@ impl Default for Estimator {
 
 /// The strength of a password.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct Estimate<'p> {
     guesses: f64,
     matches: Vec<Match<'p>>,
@@ -181,7 +180,6 @@ impl<'p> Estimate<'p> {
 
 /// A part of a password.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[non_exhaustive]
 pub struct Match<'p> {
     /// The part of the password.
