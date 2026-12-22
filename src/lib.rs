@@ -30,15 +30,27 @@ use matching::UserInputs;
 /// `user_inputs` are words that an attacker would try first, such as the name and email address of
 /// the user or the name of the service: see [`Estimator::new`].
 ///
-/// Only the first [`Estimator::DEFAULT_MAX_LEN`] characters are taken into account. Use an
-/// [`Estimator`] to change this or the reference year, or to estimate several passwords with the
-/// same words.
+/// Only the first 100 characters are taken into account, and years and dates are easier to guess the
+/// closer they are to 2026. Use an [`Estimator`] to change this, or to estimate several passwords
+/// with the same words.
 #[must_use]
 pub fn zxcvbn<'p>(password: &'p str, user_inputs: &[&str]) -> Estimate<'p> {
     Estimator::new(user_inputs).estimate(password)
 }
 
-/// Estimates the strength of passwords.
+/// Estimates the strength of passwords, with options.
+///
+/// ```
+/// use zxcvbn_const::{Estimator, Score};
+///
+/// let current_year = 2030;
+/// let estimator = Estimator::new(&["alice", "example.com"])
+///     .reference_year(current_year)
+///     .max_len(256);
+///
+/// assert_eq!(estimator.estimate("alice2030").score(), Score::One);
+/// assert_eq!(estimator.estimate("purple walrus on a tightrope").score(), Score::Four);
+/// ```
 #[derive(Clone, Debug)]
 pub struct Estimator {
     user_inputs: UserInputs,
@@ -47,10 +59,10 @@ pub struct Estimator {
 }
 
 impl Estimator {
-    /// Reference year of a new estimator.
+    /// Reference year of a new estimator, see [`Estimator::reference_year`].
     pub const DEFAULT_REFERENCE_YEAR: i32 = 2026;
 
-    /// Number of characters that a new estimator takes into account.
+    /// Number of characters that a new estimator takes into account, see [`Estimator::max_len`].
     pub const DEFAULT_MAX_LEN: usize = 100;
 
     /// Creates an estimator that also knows the words an attacker would try first against this
@@ -83,8 +95,9 @@ impl Estimator {
 
     /// Sets the year from which attackers try dates, starting with the closest ones.
     ///
-    /// This should be about the current year, but a few years have little effect: the 20 closest
-    /// years are considered as easy to guess as each other.
+    /// This should be about the current year. It is not read from the clock, which is not available
+    /// everywhere, but a few years have little effect: those that are up to 20 years away are
+    /// considered as easy to guess as each other.
     #[must_use]
     pub fn reference_year(mut self, year: i32) -> Self {
         self.reference_year = year;
