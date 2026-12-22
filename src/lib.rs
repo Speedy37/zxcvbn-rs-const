@@ -61,6 +61,9 @@ impl Estimator {
     ///
     /// Each one is only found whole: also give the parts of an email address or of a full name.
     ///
+    /// Their number and length are not limited. Do not give long texts written by the user, as
+    /// hundreds of words can be chosen to make estimates slow.
+    ///
     /// ```
     /// use zxcvbn_rs_const::Estimator;
     ///

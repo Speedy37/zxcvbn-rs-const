@@ -65,7 +65,7 @@ For a password of `n` characters:
 
 `s` could reach `n`, but it stays small: each additional part multiplies the guesses by 10,000.
 
-In practice, the time grows a bit less than `n²`, and is bounded as only the first 100 characters are
+In practice, the time grows at most like `n²`, and is bounded as only the first 100 characters are
 taken into account:
 
 | Password                   | 12 characters |    25 |     50 |    100 |
@@ -75,8 +75,13 @@ taken into account:
 | Digits, with many dates    |         15 µs | 42 µs |  81 µs | 240 µs |
 | `aaaa…`                    |          9 µs | 26 µs |  64 µs | 210 µs |
 | All replacement characters |          9 µs | 72 µs | 163 µs | 218 µs |
+| Slowest found[^slowest]    |         15 µs | 38 µs |  95 µs | 404 µs |
 
-Words given by the caller are searched like the common ones, but can be longer than 24 characters.
+[^slowest]: By a random search among passwords of 100 characters, mostly made of `1`. It is the first
+    one of the slow passwords in `reference/generate.js`.
+
+Words given by the caller are searched like the common ones, but neither their number nor their length
+is limited: 300 words chosen to be slow can take 7 ms. Do not give long texts written by the user.
 
 ## Differences with the JavaScript version
 

@@ -65,6 +65,18 @@ const passwords = new Set(['', 'a', 'password', 'Password', 'PASSWORD', 'p4$$w0r
 while (passwords.size < PASSWORD_COUNT) {
   passwords.add(Array.from({ length: 1 + random(4) }, () => pick(PARTS)()).join(''));
 }
+// Slow for their length. The first one is the slowest found by a random search: `1` is in dates,
+// common passwords and l33t words.
+for (const password of [
+  '1o14411332211111191121113011191121113111322211112311111111111111111111112311111111111111111111111112',
+  '1'.repeat(100),
+  '1991120419'.repeat(10),
+  '4@8({[<3691!|70$5+%2'.repeat(5),
+  ('a'.repeat(49) + 'b').repeat(2),
+  'correct horse battery staple '.repeat(4).slice(0, 100),
+]) {
+  passwords.add(password);
+}
 
 // Every property of a match but those that scoring adds, and the nested analysis of repeats.
 const SCORED = [
