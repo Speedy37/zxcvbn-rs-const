@@ -49,6 +49,15 @@ struct WordTable<const K: usize> {
     starts: [u32; CODE_COUNT + 1],
 }
 
+/// Where the code of a character is in a key.
+#[derive(Clone, Copy)]
+struct CodeLocation {
+    /// The first of the two bytes that contain it.
+    byte: usize,
+    /// Number of bits before it in these bytes.
+    shift: usize,
+}
+
 /// Codes have 6 bits.
 const CODE_COUNT: usize = 1 << 6;
 
@@ -103,14 +112,28 @@ impl<const K: usize> WordTable<K> {
         self.dictionaries.len()
     }
 
+    /// Finds where the code of a character is in the keys, or `None` if they are too short.
+    ///
+    /// This is the same for all words, so that searches only do it once.
+    fn locate(position: usize) -> Option<CodeLocation> {
+        let bit = position * 6;
+        if bit >= K * 8 {
+            return None;
+        }
+        // the last code is in a single byte: also read the one before
+        let byte = (bit / 8).min(K - 2);
+        Some(CodeLocation {
+            byte,
+            shift: bit - byte * 8,
+        })
+    }
+
     /// Code of a character of a word, or 0 after its end.
     #[inline]
-    fn code(&self, word: usize, position: usize) -> u8 {
-        let key = &self.keys[word * K..][..K];
-        let bit = position * 6;
-        let byte = |i: usize| key.get(i).copied().unwrap_or(0);
-        let bytes = u16::from_be_bytes([byte(bit / 8), byte(bit / 8 + 1)]);
-        (bytes << (bit % 8) >> 10) as u8
+    fn code(&self, word: usize, location: CodeLocation) -> u8 {
+        let byte = word * K + location.byte;
+        let bytes = u16::from_be_bytes([self.keys[byte], self.keys[byte + 1]]);
+        (bytes << location.shift >> 10) as u8
     }
 
     /// Among `words`, which all start with the same `position` characters, finds those whose next
@@ -125,17 +148,21 @@ impl<const K: usize> WordTable<K> {
             *words = start(usize::from(code))..start(usize::from(code) + 1);
             return;
         }
+        let Some(location) = Self::locate(position) else {
+            *words = 0..0;
+            return;
+        };
         // a single search is enough if no word matches, or else to get closer to both ends
         let Range { mut start, mut end } = *words;
         while start < end {
             let middle = start + (end - start) / 2;
-            match self.code(middle, position).cmp(&code) {
+            match self.code(middle, location).cmp(&code) {
                 Ordering::Less => start = middle + 1,
                 Ordering::Greater => end = middle,
                 Ordering::Equal => {
-                    start = partition_point(start..middle, |word| self.code(word, position) < code);
+                    start = partition_point(start..middle, |word| self.code(word, location) < code);
                     end =
-                        partition_point(middle + 1..end, |word| self.code(word, position) == code);
+                        partition_point(middle + 1..end, |word| self.code(word, location) == code);
                     break;
                 }
             }
@@ -148,7 +175,8 @@ impl<const K: usize> WordTable<K> {
     fn get(&self, words: &Range<usize>, len: usize) -> Option<(Dictionary, u16)> {
         // it is before those that it starts
         let word = words.start;
-        if words.is_empty() || self.code(word, len) != 0 {
+        let is_longer = || Self::locate(len).is_some_and(|next| self.code(word, next) != 0);
+        if words.is_empty() || is_longer() {
             return None;
         }
         let rank = u16::from_le_bytes([self.ranks[word * 2], self.ranks[word * 2 + 1]]);
