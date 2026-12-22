@@ -91,6 +91,16 @@ fn accepts_any_string() {
 }
 
 #[test]
+fn accepts_any_reference_year() {
+    for year in [i32::MIN, -1, 0, i32::MAX] {
+        for password in ["1991", "111991", "11/11/1991"] {
+            let estimate = Estimator::default().reference_year(year).estimate(password);
+            assert!(estimate.guesses() >= 1.0, "{year}: {password}");
+        }
+    }
+}
+
+#[test]
 fn ignores_the_end_of_long_passwords() {
     let password = "é1".repeat(Estimator::DEFAULT_MAX_LEN);
     let start = |len: usize| &password[..len / 2 * "é1".len()];

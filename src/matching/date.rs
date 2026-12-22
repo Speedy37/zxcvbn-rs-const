@@ -96,7 +96,7 @@ fn parse_without_separator(text: &[char], reference_year: i32) -> Option<Date> {
                 parse_digits(&text[third..])?,
             ])
         })
-        .min_by_key(|date| (date.year - reference_year).abs())
+        .min_by_key(|date| date.year.abs_diff(reference_year))
 }
 
 /// Parses numbers of 1 to 4, 1 to 2 and 1 to 4 digits, with the same separator between them.
