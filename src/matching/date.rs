@@ -4,6 +4,7 @@
 
 use super::{Match, Pattern, parse_digits};
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 use core::ops::RangeInclusive;
 
 const YEARS: RangeInclusive<i32> = 1000..=2050;
@@ -26,17 +27,19 @@ pub(super) fn find(password: &[char], reference_year: i32, matches: &mut Vec<Mat
         let (separator, date) = parse_with_separator(&password[start..end])?;
         Some(to_match(start, end, Some(separator), date))
     });
-    let dates: Vec<Match> = without_separator.chain(with_separator).collect();
+    let mut dates: Vec<Match> = without_separator.chain(with_separator).collect();
 
-    // `2015_06_04` also contains `15_06_04`, `5_06_04` and even `2015`: only keep the longest
-    let is_inside_another = |m: &Match| {
-        dates.iter().any(|other| {
-            other.start <= m.start
-                && other.end >= m.end
-                && (other.start, other.end) != (m.start, m.end)
-        })
-    };
-    matches.extend(dates.iter().filter(|m| !is_inside_another(m)).cloned());
+    // `2015_06_04` also contains `15_06_04`, `5_06_04` and even `2015`: only keep the longest.
+    // The dates that start before, or that are longer from the same start, come first: a date is
+    // inside one of them if it does not go further.
+    dates.sort_unstable_by_key(|date| (date.start, Reverse(date.end)));
+    let mut furthest = 0;
+    dates.retain(|date| {
+        let goes_further = date.end > furthest;
+        furthest = furthest.max(date.end);
+        goes_further
+    });
+    matches.append(&mut dates);
 }
 
 /// Start and end of the substrings whose length is in `lengths`.
