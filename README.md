@@ -50,6 +50,34 @@ Measured in December 2026 on an AMD Ryzen 9 5950X, on Linux (WSL 2), with Rust 1
 Times are the best of several runs, except for the first call, which is the median of new processes.
 Native programs use the default release profile, and WebAssembly modules `opt-level = "s"` and LTO.
 
+## Complexity
+
+For a password of `n` characters:
+
+| Step                                   | Time                                                          |
+| -------------------------------------- | ------------------------------------------------------------- |
+| Common words, also reversed            | `O(n)`: words have at most 24 characters                      |
+| Words with replaced letters            | `O(n)`, times the ways to read the characters as a word       |
+| Keyboard patterns, sequences and years | `O(n)`                                                        |
+| Dates                                  | `O(n²)` if there are only digits                              |
+| Repeats                                | `O(n²)` in general, `O(n³)` at worst                          |
+| Easiest sequence of these patterns     | `O(n² s²)`, with `s` the number of sequences kept at each end |
+
+`s` could reach `n`, but it stays small: each additional part multiplies the guesses by 10,000.
+
+In practice, the time grows a bit less than `n²`, and is bounded as only the first 100 characters are
+taken into account:
+
+| Password                   | 12 characters |    25 |     50 |    100 |
+| -------------------------- | ------------: | ----: | -----: | -----: |
+| Common words               |          5 µs | 11 µs |  27 µs |  90 µs |
+| Random                     |          5 µs | 11 µs |  22 µs |  58 µs |
+| Digits, with many dates    |         15 µs | 42 µs |  81 µs | 240 µs |
+| `aaaa…`                    |          9 µs | 26 µs |  64 µs | 210 µs |
+| All replacement characters |          9 µs | 72 µs | 163 µs | 218 µs |
+
+Words given by the caller are searched like the common ones, but can be longer than 24 characters.
+
 ## Differences with the JavaScript version
 
 - Only the first 100 characters of a password are taken into account.
