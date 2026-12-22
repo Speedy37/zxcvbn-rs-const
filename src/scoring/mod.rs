@@ -215,12 +215,12 @@ fn add_part<'a, 'b: 'a>(
         let product = part_guesses * previous_product;
         let cost = costs[previous_len];
         let guesses = cost.orders * product + cost.shorter;
-        let not_longer = sequences.partition_point(|best| best.len <= len);
-        if sequences[..not_longer]
-            .iter()
-            .any(|best| best.guesses <= guesses)
-        {
-            return;
+        let mut not_longer = 0;
+        for best in sequences.iter().take_while(|best| best.len <= len) {
+            if best.guesses <= guesses {
+                return;
+            }
+            not_longer += 1;
         }
         let new = Best {
             len,
