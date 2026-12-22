@@ -9,6 +9,11 @@ const NO_KEY: Key = [0; 2];
 /// A key and its `N` neighbors, in clockwise order.
 type Row<const N: usize> = (Key, [Key; N]);
 
+/// For each ASCII character, the index of the row of the key that types it, or `NO_ROW`.
+type RowIndices = [u8; 128];
+
+const NO_ROW: u8 = u8::MAX;
+
 /// The layout of a keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
@@ -36,15 +41,24 @@ impl Keyboard {
 
     /// Finds the key that types `c`, and its neighbors.
     fn key(self, c: char) -> Option<(Key, &'static [Key])> {
-        fn find<const N: usize>(rows: &'static [Row<N>], c: char) -> Option<(Key, &'static [Key])> {
-            let (key, neighbors) = rows.iter().find(|(key, _)| position(*key, c).is_some())?;
+        fn find<const N: usize>(
+            rows: &'static [Row<N>],
+            indices: &RowIndices,
+            c: char,
+        ) -> Option<(Key, &'static [Key])> {
+            let index = *indices.get(usize::try_from(u32::from(c)).ok()?)?;
+            let (key, neighbors) = rows.get(usize::from(index))?;
             Some((*key, neighbors))
         }
+        static QWERTY_INDICES: RowIndices = row_indices(&QWERTY);
+        static DVORAK_INDICES: RowIndices = row_indices(&DVORAK);
+        static KEYPAD_INDICES: RowIndices = row_indices(&KEYPAD);
+        static MAC_KEYPAD_INDICES: RowIndices = row_indices(&MAC_KEYPAD);
         match self {
-            Self::Qwerty => find(&QWERTY, c),
-            Self::Dvorak => find(&DVORAK, c),
-            Self::Keypad => find(&KEYPAD, c),
-            Self::MacKeypad => find(&MAC_KEYPAD, c),
+            Self::Qwerty => find(&QWERTY, &QWERTY_INDICES, c),
+            Self::Dvorak => find(&DVORAK, &DVORAK_INDICES, c),
+            Self::Keypad => find(&KEYPAD, &KEYPAD_INDICES, c),
+            Self::MacKeypad => find(&MAC_KEYPAD, &MAC_KEYPAD_INDICES, c),
         }
     }
 
@@ -61,16 +75,16 @@ impl Keyboard {
 
     /// Whether shift is needed to type `c`.
     pub(crate) fn is_shifted(self, c: char) -> bool {
-        self.key(c)
-            .is_some_and(|(key, _)| position(key, c) == Some(1))
+        self.key(c).is_some_and(|(key, _)| is_shifted(key, c))
     }
 
     /// Goes from the key that types `from` to the one that types `to`, if it is next to it.
     pub(crate) fn step(self, from: char, to: char) -> Option<Step> {
         let (_, neighbors) = self.key(from)?;
-        neighbors.iter().enumerate().find_map(|(direction, key)| {
-            let shifted = position(*key, to)? == 1;
-            Some(Step { direction, shifted })
+        let (key, _) = self.key(to)?;
+        Some(Step {
+            direction: neighbors.iter().position(|neighbor| *neighbor == key)?,
+            shifted: is_shifted(key, to),
         })
     }
 }
@@ -95,10 +109,24 @@ const fn stats<const N: usize>(rows: &[Row<N>]) -> (f64, f64) {
     (characters as f64, neighbors as f64 / characters as f64)
 }
 
-/// Index in `key` of the character `c`.
-fn position(key: Key, c: char) -> Option<usize> {
-    // NUL marks the absence of a character
-    key.iter().position(|&k| k != 0 && char::from(k) == c)
+/// Finds the row of each character.
+const fn row_indices<const N: usize>(rows: &[Row<N>]) -> RowIndices {
+    let mut indices = [NO_ROW; 128];
+    let mut i = 0;
+    while i < rows.len() {
+        let [unshifted, shifted] = rows[i].0;
+        indices[unshifted as usize] = i as u8;
+        if shifted != 0 {
+            indices[shifted as usize] = i as u8;
+        }
+        i += 1;
+    }
+    indices
+}
+
+/// Whether shift is needed to type `c` with its key.
+fn is_shifted(key: Key, c: char) -> bool {
+    char::from(key[1]) == c
 }
 
 static QWERTY: [Row<6>; 47] = [
