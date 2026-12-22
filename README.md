@@ -33,6 +33,7 @@ Time to estimate a password, with its feedback:
 | `password1`                            |     7.7 µs |          40 µs |     173 µs |
 | `r0sebudmaelstrom11/20/91aaaa`         |      21 µs |         340 µs |   2,200 µs |
 | 100 letters and spaces (common words)  |      93 µs |       5,700 µs |  23,000 µs |
+| Slowest 100 characters found[^slowest] |     440 µs |      11,000 µs |  47,000 µs |
 | First call, `password1`                |    0.14 ms |          13 ms |      69 ms |
 
 This crate has nothing to set up: its first call is only slower because the system maps the code and
