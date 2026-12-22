@@ -24,6 +24,32 @@ assert_eq!(
 
 The `serde` feature implements `Serialize` for the results.
 
+## Benchmarks
+
+Time to estimate a password, with its feedback:
+
+| Password                               | This crate | `zxcvbn` 3.1.2 | JavaScript |
+| -------------------------------------- | ---------: | -------------: | ---------: |
+| `password1`                            |     7.7 µs |          40 µs |     173 µs |
+| `r0sebudmaelstrom11/20/91aaaa`         |      21 µs |         340 µs |   2,200 µs |
+| 100 letters and spaces (common words)  |      93 µs |       5,700 µs |  23,000 µs |
+| First call, `password1`                |    0.14 ms |          13 ms |      69 ms |
+
+This crate has nothing to set up: its first call is only slower because the system maps the code and
+the parts of the tables that it uses. The others first build their dictionaries, and JavaScript also
+loads the script.
+
+Size:
+
+|                                        | This crate | `zxcvbn` 3.1.2 | JavaScript |
+| -------------------------------------- | ---------: | -------------: | ---------: |
+| Added to a native program              |     1.0 MB |         3.2 MB |          - |
+| WebAssembly module or script, gzipped  |     598 kB |         905 kB |     398 kB |
+
+Measured in December 2026 on an AMD Ryzen 9 5950X, on Linux (WSL 2), with Rust 1.100 and Node.js 22.
+Times are the best of several runs, except for the first call, which is the median of new processes.
+Native programs use the default release profile, and WebAssembly modules `opt-level = "s"` and LTO.
+
 ## Differences with the JavaScript version
 
 - Only the first 100 characters of a password are taken into account.
