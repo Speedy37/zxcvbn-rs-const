@@ -77,6 +77,9 @@ for (const password of [
 ]) {
   passwords.add(password);
 }
+// Longer than what is taken into account by default. 10^400 does not fit in a number.
+passwords.add(Array.from({ length: 25 }, () => pick(PARTS)()).join('').slice(0, 150));
+passwords.add(Array.from({ length: 400 }, () => String.fromCharCode(97 + random(26))).join(''));
 
 // Every property of a match but those that scoring adds, and the nested analysis of repeats.
 const SCORED = [

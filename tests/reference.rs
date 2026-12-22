@@ -1,7 +1,7 @@
 //! Compares the public results with those of the original implementation.
 
 use serde::Deserialize;
-use zxcvbn_rs_const::{Attack, Estimator, MAX_LEN, zxcvbn};
+use zxcvbn_rs_const::{Attack, Estimator, zxcvbn};
 
 #[derive(Deserialize)]
 struct Reference {
@@ -35,6 +35,7 @@ fn results_are_the_same_as_the_reference() {
         // `reference/generate.js` uses this year
         let estimate = Estimator::new(&user_inputs)
             .reference_year(2026)
+            .max_len(usize::MAX)
             .estimate(password);
 
         assert_eq!(estimate.score() as u8, reference.score, "{password:?}");
@@ -91,8 +92,14 @@ fn accepts_any_string() {
 
 #[test]
 fn ignores_the_end_of_long_passwords() {
-    let password = "é1".repeat(MAX_LEN);
-    let start = &password[..MAX_LEN / 2 * "é1".len()];
-    assert_eq!(start.chars().count(), MAX_LEN);
-    assert_eq!(zxcvbn(&password, &[]), zxcvbn(start, &[]));
+    let password = "é1".repeat(Estimator::DEFAULT_MAX_LEN);
+    let start = |len: usize| &password[..len / 2 * "é1".len()];
+    let default = Estimator::default();
+    assert_eq!(zxcvbn(&password, &[]), default.estimate(start(100)));
+
+    let all = default.clone().max_len(usize::MAX);
+    for len in [0, 2, 50, 150, 200] {
+        let limited = default.clone().max_len(len);
+        assert_eq!(limited.estimate(&password), all.estimate(start(len)));
+    }
 }

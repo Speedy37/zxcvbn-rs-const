@@ -25,17 +25,14 @@ use alloc::vec::Vec;
 use core::ops::Range;
 use matching::UserInputs;
 
-/// Only this many characters of a password are taken into account, as the time needed to estimate
-/// it grows quickly with its length.
-pub const MAX_LEN: usize = 100;
-
 /// Estimates the strength of a password.
 ///
 /// `user_inputs` are words that an attacker would try first, such as the name and email address of
 /// the user or the name of the service: see [`Estimator::new`].
 ///
-/// Use an [`Estimator`] to estimate several passwords with the same words, or to change the
-/// reference year.
+/// Only the first [`Estimator::DEFAULT_MAX_LEN`] characters are taken into account. Use an
+/// [`Estimator`] to change this or the reference year, or to estimate several passwords with the
+/// same words.
 #[must_use]
 pub fn zxcvbn<'p>(password: &'p str, user_inputs: &[&str]) -> Estimate<'p> {
     Estimator::new(user_inputs).estimate(password)
@@ -46,11 +43,15 @@ pub fn zxcvbn<'p>(password: &'p str, user_inputs: &[&str]) -> Estimate<'p> {
 pub struct Estimator {
     user_inputs: UserInputs,
     reference_year: i32,
+    max_len: usize,
 }
 
 impl Estimator {
     /// Reference year of a new estimator.
     pub const DEFAULT_REFERENCE_YEAR: i32 = 2026;
+
+    /// Number of characters that a new estimator takes into account.
+    pub const DEFAULT_MAX_LEN: usize = 100;
 
     /// Creates an estimator that also knows the words an attacker would try first against this
     /// user, such as their name, their email address or the name of the service.
@@ -76,6 +77,7 @@ impl Estimator {
         Estimator {
             user_inputs: UserInputs::new(user_inputs),
             reference_year: Self::DEFAULT_REFERENCE_YEAR,
+            max_len: Self::DEFAULT_MAX_LEN,
         }
     }
 
@@ -89,11 +91,23 @@ impl Estimator {
         self
     }
 
+    /// Sets how many characters of a password are taken into account. The following ones are
+    /// ignored, as if the password stopped there.
+    ///
+    /// The time needed for an estimate grows like the square of this length, or faster: a password
+    /// chosen to be slow can take 0.4 ms with 100 characters, but 30 ms with 1000. Keep a limit if
+    /// passwords come from the network.
+    #[must_use]
+    pub fn max_len(mut self, characters: usize) -> Self {
+        self.max_len = characters;
+        self
+    }
+
     /// Estimates the strength of a password.
     #[must_use]
     pub fn estimate<'p>(&self, password: &'p str) -> Estimate<'p> {
-        let mut characters = Vec::with_capacity(password.len().min(MAX_LEN));
-        characters.extend(password.chars().take(MAX_LEN));
+        let mut characters = Vec::with_capacity(password.len().min(self.max_len));
+        characters.extend(password.chars().take(self.max_len));
 
         let scoring::Estimate { guesses, parts } =
             scoring::estimate(&characters, &self.user_inputs, self.reference_year);
