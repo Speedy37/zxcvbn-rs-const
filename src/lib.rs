@@ -66,7 +66,7 @@ impl Estimator {
     /// hundreds of words can be chosen to make estimates slow.
     ///
     /// ```
-    /// use zxcvbn_rs_const::Estimator;
+    /// use zxcvbn_const::Estimator;
     ///
     /// let estimator = Estimator::new(&["alice@example.com", "alice", "example"]);
     /// let guesses = estimator.estimate("4lice1987").guesses();

@@ -1,5 +1,5 @@
 [package]
-name = "zxcvbn-rs-const"
+name = "zxcvbn-const"
 version = "0.1.0"
 description = "Password strength estimator based on Dropbox's zxcvbn, with dictionaries compiled into static tables."
 license = "MIT"

@@ -1,11 +1,11 @@
-# zxcvbn-rs-const
+# zxcvbn-const
 
 A Rust implementation of [zxcvbn](https://github.com/dropbox/zxcvbn), Dropbox's password strength
 estimator. It finds common words, names, dates, keyboard patterns, repeats and sequences, and
 estimates how many guesses an attacker needs.
 
 ```rust
-use zxcvbn_rs_const::{Attack, Score, zxcvbn};
+use zxcvbn_const::{Attack, Score, zxcvbn};
 
 let estimate = zxcvbn("p4ssw0rd1991", &["alice", "example.com"]);
 assert_eq!(estimate.score(), Score::One);

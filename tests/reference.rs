@@ -1,7 +1,7 @@
 //! Compares the public results with those of the original implementation.
 
 use serde::Deserialize;
-use zxcvbn_rs_const::{Attack, Estimator, zxcvbn};
+use zxcvbn_const::{Attack, Estimator, zxcvbn};
 
 #[derive(Deserialize)]
 struct Reference {
