@@ -44,20 +44,25 @@ struct WordTable<const K: usize> {
     ranks: &'static [u8],
     /// Index in `DICTIONARIES` of the dictionary of each key.
     dictionaries: &'static [u8],
+    /// For each code, index of the first word whose first character has this code or a higher one.
+    starts: [u32; CODE_COUNT + 1],
 }
+
+/// Codes have 6 bits.
+const CODE_COUNT: usize = 1 << 6;
 
 macro_rules! word_table {
     ($key_len:literal) => {
-        WordTable::<$key_len> {
-            keys: include_bytes!(concat!(env!("OUT_DIR"), "/words", $key_len, ".keys")),
-            ranks: include_bytes!(concat!(env!("OUT_DIR"), "/words", $key_len, ".ranks")),
-            dictionaries: include_bytes!(concat!(
+        WordTable::<$key_len>::new(
+            include_bytes!(concat!(env!("OUT_DIR"), "/words", $key_len, ".keys")),
+            include_bytes!(concat!(env!("OUT_DIR"), "/words", $key_len, ".ranks")),
+            include_bytes!(concat!(
                 env!("OUT_DIR"),
                 "/words",
                 $key_len,
                 ".dictionaries"
             )),
-        }
+        )
     };
 }
 
@@ -68,6 +73,31 @@ static WORDS_16: WordTable<12> = word_table!(12);
 static WORDS_24: WordTable<18> = word_table!(18);
 
 impl<const K: usize> WordTable<K> {
+    const fn new(keys: &'static [u8], ranks: &'static [u8], dictionaries: &'static [u8]) -> Self {
+        let mut starts = [0; CODE_COUNT + 1];
+        let mut code = 0;
+        while code <= CODE_COUNT {
+            let (mut start, mut end) = (0, dictionaries.len());
+            while start < end {
+                let middle = start + (end - start) / 2;
+                // the first code is in the high bits of the key
+                if ((keys[middle * K] >> 2) as usize) < code {
+                    start = middle + 1;
+                } else {
+                    end = middle;
+                }
+            }
+            starts[code] = start as u32;
+            code += 1;
+        }
+        WordTable {
+            keys,
+            ranks,
+            dictionaries,
+            starts,
+        }
+    }
+
     const fn len(&self) -> usize {
         self.dictionaries.len()
     }
@@ -85,6 +115,12 @@ impl<const K: usize> WordTable<K> {
     /// Among `words`, which all start with the same `position` characters, finds those whose next
     /// character has this code.
     fn narrow(&self, words: &mut Range<usize>, position: usize, code: u8) {
+        if position == 0 {
+            // `words` are all the words: this would be the slowest search
+            let start = |code: usize| self.starts[code] as usize;
+            *words = start(usize::from(code))..start(usize::from(code) + 1);
+            return;
+        }
         words.start = partition_point(words.clone(), |word| self.code(word, position) < code);
         words.end = partition_point(words.clone(), |word| self.code(word, position) == code);
     }
