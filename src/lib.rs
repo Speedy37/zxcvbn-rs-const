@@ -32,7 +32,7 @@ pub const MAX_LEN: usize = 100;
 /// Estimates the strength of a password.
 ///
 /// `user_inputs` are words that an attacker would try first, such as the name and email address of
-/// the user or the name of the service. The first ones are the easiest to guess.
+/// the user or the name of the service: see [`Estimator::new`].
 ///
 /// Use an [`Estimator`] to estimate several passwords with the same words, or to change the
 /// reference year.
@@ -52,7 +52,22 @@ impl Estimator {
     /// Reference year of a new estimator.
     pub const DEFAULT_REFERENCE_YEAR: i32 = 2026;
 
-    /// Creates an estimator that knows some words, see [`zxcvbn`].
+    /// Creates an estimator that also knows the words an attacker would try first against this
+    /// user, such as their name, their email address or the name of the service.
+    ///
+    /// They are ranked like those of a [`Dictionary`]: the first ones are the easiest to guess.
+    /// They are found anywhere in a password, whatever their case, even backwards or with
+    /// replaced letters.
+    ///
+    /// Each one is only found whole: also give the parts of an email address or of a full name.
+    ///
+    /// ```
+    /// use zxcvbn_rs_const::Estimator;
+    ///
+    /// let estimator = Estimator::new(&["alice@example.com", "alice", "example"]);
+    /// let guesses = estimator.estimate("4lice1987").guesses();
+    /// assert!(guesses < Estimator::default().estimate("4lice1987").guesses());
+    /// ```
     #[must_use]
     pub fn new(user_inputs: &[&str]) -> Self {
         Estimator {
