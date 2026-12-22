@@ -7,6 +7,7 @@ pub use score::Score;
 
 use crate::matching::{self, Match, Pattern, UserInputs};
 use alloc::vec::Vec;
+use core::iter;
 
 /// Guesses that an attacker makes with short sequences before trying longer ones.
 const MIN_GUESSES_BEFORE_GROWING_SEQUENCE: f64 = 10_000.0;
@@ -57,6 +58,29 @@ struct Best<'a> {
     guesses: f64,
 }
 
+/// The guesses of a sequence that depend on its length only.
+#[derive(Clone, Copy)]
+struct LenCost {
+    /// Number of orders of the parts.
+    orders: f64,
+    /// Guesses made with shorter sequences.
+    shorter: f64,
+}
+
+/// The costs of sequences of 1 to `max_len` parts.
+fn len_costs(max_len: usize) -> Vec<LenCost> {
+    let first = LenCost {
+        orders: 1.0,
+        shorter: 1.0,
+    };
+    let others = (2..=max_len).scan(first, |cost, len| {
+        cost.orders *= to_f64(len);
+        cost.shorter *= MIN_GUESSES_BEFORE_GROWING_SEQUENCE;
+        Some(*cost)
+    });
+    iter::once(first).chain(others).collect()
+}
+
 /// Finds the consecutive parts that need the fewest guesses, filling the gaps with brute force.
 ///
 /// For a sequence of `n` parts, an attacker who does not know their order needs up to
@@ -69,6 +93,9 @@ fn easiest_sequence(password_len: usize, mut parts: Vec<Part>) -> Estimate {
     // stable: the order of the matches that cover the same characters is significant
     parts.sort_by_key(|part| (part.found.end, part.found.start));
 
+    let costs = len_costs(password_len);
+    let brute_force: Vec<f64> = (0..=password_len).map(guesses::of_brute_force).collect();
+
     // for each end, the best sequences by increasing length
     let mut best: Vec<Vec<Best>> = Vec::with_capacity(password_len + 1);
     best.push(Vec::new());
@@ -78,6 +105,7 @@ fn easiest_sequence(password_len: usize, mut parts: Vec<Part>) -> Estimate {
             let start = part.found.start;
             add_part(
                 &mut sequences,
+                &costs,
                 Some(part),
                 start,
                 part.guesses,
@@ -87,8 +115,8 @@ fn easiest_sequence(password_len: usize, mut parts: Vec<Part>) -> Estimate {
         for start in 0..end {
             // two brute force parts in a row are always worse than a single one
             let previous = best[start].iter().filter(|best| best.last.is_some());
-            let guesses = guesses::of_brute_force(end - start);
-            add_part(&mut sequences, None, start, guesses, previous);
+            let guesses = brute_force[end - start];
+            add_part(&mut sequences, &costs, None, start, guesses, previous);
         }
         best.push(sequences);
     }
@@ -114,7 +142,7 @@ fn easiest_sequence(password_len: usize, mut parts: Vec<Part>) -> Estimate {
                 end,
                 pattern: Pattern::BruteForce,
             },
-            guesses: guesses::of_brute_force(end - last.start),
+            guesses: brute_force[end - last.start],
         }));
         end = last.start;
         // there is one for each sequence that was extended, and none at the start of the password
@@ -141,6 +169,7 @@ fn ending_at(parts: &[Part], end: usize) -> &[Part] {
 /// those that are not longer.
 fn add_part<'a, 'b: 'a>(
     sequences: &mut Vec<Best<'b>>,
+    costs: &[LenCost],
     part: Option<&'b Part>,
     start: usize,
     part_guesses: f64,
@@ -149,8 +178,8 @@ fn add_part<'a, 'b: 'a>(
     let mut add = |previous_len: usize, previous_product: f64| {
         let len = previous_len + 1;
         let product = part_guesses * previous_product;
-        let guesses =
-            factorial(len) * product + power(MIN_GUESSES_BEFORE_GROWING_SEQUENCE, previous_len);
+        let cost = costs[previous_len];
+        let guesses = cost.orders * product + cost.shorter;
         let not_longer = sequences.partition_point(|best| best.len <= len);
         if sequences[..not_longer]
             .iter()
@@ -176,10 +205,6 @@ fn add_part<'a, 'b: 'a>(
     for best in previous {
         add(best.len, best.product);
     }
-}
-
-fn factorial(n: usize) -> f64 {
-    (2..=n).map(to_f64).product()
 }
 
 // `powi` is not available without the standard library
