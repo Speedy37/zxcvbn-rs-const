@@ -1,6 +1,6 @@
 //! Common words in which some letters are replaced by similar characters, such as `p4ssw0rd`.
 
-use super::dictionary::{Candidates, UserInputs};
+use super::dictionary::{self, Candidates, UserInputs};
 use super::{Match, Pattern};
 use crate::dictionary::Dictionary;
 use alloc::vec;
@@ -107,19 +107,28 @@ impl Reading<'_> {
     }
 }
 
-/// Finds words in which some characters are replaced.
+/// Adds to `words` the words of a password, and to `leet_words` those in which some characters are
+/// replaced.
 ///
 /// There can be hundreds of ways to replace characters. To be fast, this only follows the readings
 /// that can give a word, then checks that a word is given by one of the valid substitutions.
-pub(super) fn find(password: &[char], user_inputs: &UserInputs, matches: &mut Vec<Match>) {
+///
+/// One of these readings is the password itself, so that words do not have to be searched twice.
+pub(super) fn find_with_words(
+    password: &[char],
+    user_inputs: &UserInputs,
+    words: &mut Vec<Match>,
+    leet_words: &mut Vec<Match>,
+) {
     let all = enumerate_substitutions(password);
     if all.is_empty() {
+        dictionary::find(password, user_inputs, words);
         return;
     }
     // reused, as these are filled for each character
     let mut readings = Vec::new();
     let mut previous = Vec::new();
-    let mut words = Vec::new();
+    let mut found = Vec::new();
     for start in 0..password.len() {
         readings.clear();
         readings.push(Reading {
@@ -135,10 +144,16 @@ pub(super) fn find(password: &[char], user_inputs: &UserInputs, matches: &mut Ve
             if readings.is_empty() {
                 break;
             }
+            let unchanged = readings
+                .iter()
+                .find(|r| r.substitutions == Substitutions::NONE);
+            for (dictionary, rank) in unchanged.into_iter().flat_map(|r| r.candidates.words()) {
+                words.push(dictionary::to_match(start, end, dictionary, rank));
+            }
             // single characters are noise: `4` would be the very common word `a`
             if end - start > 1 {
-                find_words(&readings, &all, &mut words);
-                matches.extend(words.drain(..).map(|word| word.into_match(start, end)));
+                find_leet_words(&readings, &all, &mut found);
+                leet_words.extend(found.drain(..).map(|word| word.into_match(start, end)));
             }
         }
     }
@@ -168,8 +183,8 @@ impl Word {
     }
 }
 
-/// Adds to `words` those given by some readings of the same characters.
-fn find_words(readings: &[Reading], all: &[Substitutions], words: &mut Vec<Word>) {
+/// Adds to `words` those given by some readings of the same characters, once replaced.
+fn find_leet_words(readings: &[Reading], all: &[Substitutions], words: &mut Vec<Word>) {
     for reading in readings {
         let Reading {
             substitutions,

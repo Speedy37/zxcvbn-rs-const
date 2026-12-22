@@ -89,9 +89,10 @@ pub(crate) fn find_matches(
     reference_year: i32,
 ) -> Vec<Match> {
     let mut matches = Vec::new();
-    dictionary::find(password, user_inputs, &mut matches);
+    let mut leet_words = Vec::new();
+    leet::find_with_words(password, user_inputs, &mut matches, &mut leet_words);
     dictionary::find_reversed(password, user_inputs, &mut matches);
-    leet::find(password, user_inputs, &mut matches);
+    matches.append(&mut leet_words);
     spatial::find(password, &mut matches);
     repeat::find(password, &mut matches);
     sequence::find(password, &mut matches);

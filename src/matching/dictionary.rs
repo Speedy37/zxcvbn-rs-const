@@ -104,17 +104,22 @@ fn find_words(
 pub(super) fn find(password: &[char], user_inputs: &UserInputs, matches: &mut Vec<Match>) {
     let text = password.iter().copied();
     find_words(text, user_inputs, |start, end, dictionary, rank| {
-        matches.push(Match {
-            start,
-            end,
-            pattern: Pattern::Dictionary {
-                dictionary,
-                rank,
-                reversed: false,
-                substitutions: Vec::new(),
-            },
-        });
+        matches.push(to_match(start, end, dictionary, rank));
     });
+}
+
+/// A word that is written normally.
+pub(super) fn to_match(start: usize, end: usize, dictionary: Dictionary, rank: usize) -> Match {
+    Match {
+        start,
+        end,
+        pattern: Pattern::Dictionary {
+            dictionary,
+            rank,
+            reversed: false,
+            substitutions: Vec::new(),
+        },
+    }
 }
 
 /// Finds words written backwards.
