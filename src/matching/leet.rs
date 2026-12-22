@@ -5,37 +5,112 @@ use super::{Match, Pattern};
 use alloc::collections::BTreeSet;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::mem;
 
-/// Letters, and the characters that commonly replace them.
-const TABLE: [(char, &[char]); 12] = [
-    ('a', &['4', '@']),
-    ('b', &['8']),
-    ('c', &['(', '{', '[', '<']),
-    ('e', &['3']),
-    ('g', &['6', '9']),
-    ('i', &['1', '!', '|']),
-    ('l', &['1', '|', '7']),
-    ('o', &['0']),
-    ('s', &['$', '5']),
-    ('t', &['+', '7']),
-    ('x', &['%']),
-    ('z', &['2']),
+/// Characters, and the letters that they commonly replace.
+const REPLACEMENTS: [(char, &[char]); 20] = [
+    ('4', &['a']),
+    ('@', &['a']),
+    ('8', &['b']),
+    ('(', &['c']),
+    ('{', &['c']),
+    ('[', &['c']),
+    ('<', &['c']),
+    ('3', &['e']),
+    ('6', &['g']),
+    ('9', &['g']),
+    ('1', &['i', 'l']),
+    ('!', &['i']),
+    ('|', &['i', 'l']),
+    ('0', &['o']),
+    ('$', &['s']),
+    ('5', &['s']),
+    ('+', &['t']),
+    ('7', &['l', 't']),
+    ('%', &['x']),
+    ('2', &['z']),
 ];
 
-/// Characters to replace by a letter, with that letter.
-type Substitutions = Vec<(char, char)>;
+/// The letters that have replacements, in the order in which the original tries them.
+const LETTERS: [char; 12] = ['a', 'b', 'c', 'e', 'g', 'i', 'l', 'o', 's', 't', 'x', 'z'];
 
-/// Substitutions that give the same text so far, and the words that start with this text.
-struct Group<'a> {
-    /// Indices in the list of all substitutions, in increasing order.
-    substitutions: Vec<usize>,
+/// For each item of `REPLACEMENTS`, the letter that is replaced, as 2 bits: 0 if the character is
+/// not a replacement, or else 1 + the index of the letter.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Substitutions(u64);
+
+impl Substitutions {
+    const NONE: Self = Substitutions(0);
+
+    fn get(self, replacement: usize) -> usize {
+        (self.0 >> (2 * replacement) & 0b11) as usize
+    }
+
+    fn with(self, replacement: usize, choice: usize) -> Self {
+        let others = self.0 & !Self::mask(replacement);
+        Substitutions(others | (choice as u64) << (2 * replacement))
+    }
+
+    fn mask(replacement: usize) -> u64 {
+        0b11 << (2 * replacement)
+    }
+
+    /// The characters that are replacements with their letter, sorted.
+    fn to_vec(self) -> Vec<(char, char)> {
+        let mut substitutions: Vec<(char, char)> = REPLACEMENTS
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &(c, letters))| Some((c, letters[self.get(i).checked_sub(1)?])))
+            .collect();
+        substitutions.sort_unstable();
+        substitutions
+    }
+}
+
+/// A way to read the characters since the start of a possible word.
+#[derive(Clone)]
+struct Reading<'a> {
+    substitutions: Substitutions,
+    /// Bits of `substitutions` for the characters that have been read. The others are 0.
+    known: u64,
+    /// The words that start with these characters once replaced.
     candidates: Candidates<'a>,
 }
 
-/// Finds words, trying all the substitutions.
+impl Reading<'_> {
+    /// Adds a letter, unless no word starts this way.
+    fn push(mut self, letter: char) -> Option<Self> {
+        self.candidates.push(letter);
+        (!self.candidates.is_dead_end()).then_some(self)
+    }
+
+    /// Adds to `readings` the ways to read this and the character `c`.
+    fn read(self, c: char, readings: &mut Vec<Self>) {
+        let Some(i) = REPLACEMENTS.iter().position(|&(from, _)| from == c) else {
+            readings.extend(self.push(c));
+            return;
+        };
+        let letters = REPLACEMENTS[i].1;
+        let choices = if self.known & Substitutions::mask(i) == 0 {
+            0..=letters.len()
+        } else {
+            // a character always replaces the same letter
+            let choice = self.substitutions.get(i);
+            choice..=choice
+        };
+        readings.extend(choices.filter_map(|choice| {
+            let mut reading = self.clone();
+            reading.substitutions = self.substitutions.with(i, choice);
+            reading.known |= Substitutions::mask(i);
+            reading.push(choice.checked_sub(1).map_or(c, |letter| letters[letter]))
+        }));
+    }
+}
+
+/// Finds words in which some characters are replaced.
 ///
-/// There can be hundreds of them. To be fast, those that give the same text are tried together,
-/// until they differ, and are given up as soon as no word starts with this text.
+/// There can be hundreds of ways to replace characters. To be fast, this only follows the readings
+/// that can give a word, then checks that a word is given by one of the valid substitutions.
 pub(super) fn find(password: &[char], user_inputs: &UserInputs) -> Vec<Match> {
     let all = enumerate_substitutions(password);
     if all.is_empty() {
@@ -43,114 +118,97 @@ pub(super) fn find(password: &[char], user_inputs: &UserInputs) -> Vec<Match> {
     }
     let mut matches = Vec::new();
     for start in 0..password.len() {
-        let mut groups = vec![Group {
-            substitutions: (0..all.len()).collect(),
+        let mut readings = vec![Reading {
+            substitutions: Substitutions::NONE,
+            known: 0,
             candidates: Candidates::new(user_inputs),
         }];
         for (end, &c) in (1..).zip(password).skip(start) {
-            groups = groups
-                .into_iter()
-                .flat_map(|group| split(group, &all, c))
-                .collect();
-            if groups.is_empty() {
+            for reading in mem::take(&mut readings) {
+                reading.read(c, &mut readings);
+            }
+            if readings.is_empty() {
                 break;
             }
-            // in the order of the substitutions, as if they were tried one after the other
-            groups.sort_by_key(|group| group.substitutions[0]);
             // single characters are noise: `4` would be the very common word `a`
             if end - start > 1 {
-                for group in &groups {
-                    let token = &password[start..end];
-                    matches.extend(to_matches(group, &all, token, start));
-                }
+                matches.extend(to_matches(&readings, &all, start, end));
             }
         }
     }
     matches
 }
 
-/// Adds a character to the text of a group, which is split if its substitutions differ. Those
-/// that cannot give a word are removed.
-fn split<'a>(group: Group<'a>, all: &[Substitutions], c: char) -> Vec<Group<'a>> {
-    let mut by_letter: Vec<(char, Vec<usize>)> = Vec::new();
-    for i in group.substitutions {
-        let letter = all[i].iter().find(|(from, _)| *from == c);
-        let letter = letter.map_or(c, |&(_, letter)| letter);
-        match by_letter.iter_mut().find(|(other, _)| *other == letter) {
-            Some((_, substitutions)) => substitutions.push(i),
-            None => by_letter.push((letter, vec![i])),
+/// The words given by some readings of the same characters.
+fn to_matches(readings: &[Reading], all: &[Substitutions], start: usize, end: usize) -> Vec<Match> {
+    let mut found = Vec::new();
+    for reading in readings {
+        let Reading {
+            substitutions,
+            known,
+            ..
+        } = *reading;
+        if substitutions == Substitutions::NONE {
+            continue;
         }
-    }
-    by_letter
-        .into_iter()
-        .filter_map(|(letter, substitutions)| {
-            let mut candidates = group.candidates.clone();
-            candidates.push(letter);
-            (!candidates.is_dead_end()).then_some(Group {
-                substitutions,
-                candidates,
-            })
-        })
-        .collect()
-}
-
-/// The matches for the text of a group, if it has a substitution.
-fn to_matches(group: &Group, all: &[Substitutions], token: &[char], start: usize) -> Vec<Match> {
-    let end = start + token.len();
-    let used: Substitutions = all[group.substitutions[0]]
-        .iter()
-        .filter(|(from, _)| token.contains(from))
-        .copied()
-        .collect();
-    group
-        .candidates
-        .words()
-        .filter(|_| !used.is_empty())
-        .map(|(dictionary, rank)| Match {
-            start,
-            end,
-            pattern: Pattern::Dictionary {
+        for (dictionary, rank) in reading.candidates.words() {
+            let Some(order) = all.iter().position(|s| s.0 & known == substitutions.0) else {
+                continue;
+            };
+            let pattern = Pattern::Dictionary {
                 dictionary,
                 rank,
                 reversed: false,
-                substitutions: used.clone(),
-            },
-        })
-        .collect()
+                substitutions: substitutions.to_vec(),
+            };
+            found.push((
+                order,
+                Match {
+                    start,
+                    end,
+                    pattern,
+                },
+            ));
+        }
+    }
+    // as if the substitutions were tried one after the other
+    found.sort_by_key(|(order, _)| *order);
+    found.into_iter().map(|(_, m)| m).collect()
 }
 
 /// Lists the ways to replace the characters of a password by letters.
 ///
-/// Each letter is given at most one character, and each character a single letter. The characters
-/// are sorted, and there is no empty list of substitutions.
+/// Each letter is given at most one character, and each character a single letter. There is at
+/// least one substitution in each.
 fn enumerate_substitutions(password: &[char]) -> Vec<Substitutions> {
-    let mut all: Vec<Substitutions> = vec![Vec::new()];
-    for (letter, characters) in TABLE {
-        let mut next: Vec<Substitutions> = Vec::new();
+    let mut all = vec![Substitutions::NONE];
+    for letter in LETTERS {
+        let mut next = Vec::new();
         let mut known = BTreeSet::new();
-        let mut add = |substitutions: Substitutions| {
-            if known.insert(substitutions.clone()) {
+        let mut add = |substitutions| {
+            if known.insert(substitutions) {
                 next.push(substitutions);
             }
         };
-        for &c in characters.iter().filter(|c| password.contains(c)) {
-            for substitutions in &all {
-                let mut with_letter = substitutions.clone();
-                match substitutions.binary_search_by_key(&c, |&(from, _)| from) {
-                    Ok(i) => {
-                        // another letter has this character: try both
-                        add(substitutions.clone());
-                        with_letter[i].1 = letter;
-                    }
-                    Err(i) => with_letter.insert(i, (c, letter)),
+        for (i, (c, letters)) in REPLACEMENTS.iter().enumerate() {
+            let Some(index) = letters.iter().position(|&l| l == letter) else {
+                continue;
+            };
+            if !password.contains(c) {
+                continue;
+            }
+            for &substitutions in &all {
+                if substitutions.get(i) != 0 {
+                    // another letter has this character: try both
+                    add(substitutions);
                 }
-                add(with_letter);
+                add(substitutions.with(i, index + 1));
             }
         }
         if !next.is_empty() {
             all = next;
         }
     }
-    all.retain(|substitutions| !substitutions.is_empty());
+    all.retain(|&substitutions| substitutions != Substitutions::NONE);
     all
 }
