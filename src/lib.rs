@@ -1,0 +1,164 @@
+#![doc = include_str!("../README.md")]
+#![no_std]
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
+mod crack_time;
+mod dictionary;
+mod feedback;
+mod keyboard;
+mod matching;
+mod scoring;
+
+pub use crack_time::{Attack, CrackTime};
+pub use dictionary::Dictionary;
+pub use feedback::{Feedback, Suggestion, Warning};
+pub use keyboard::Keyboard;
+pub use matching::Pattern;
+pub use scoring::Score;
+
+use alloc::vec::Vec;
+use core::ops::Range;
+use matching::UserInputs;
+
+/// Only this many characters of a password are taken into account, as the time needed to estimate
+/// it grows quickly with its length.
+pub const MAX_LEN: usize = 100;
+
+/// Estimates the strength of a password.
+///
+/// `user_inputs` are words that an attacker would try first, such as the name and email address of
+/// the user or the name of the service. The first ones are the easiest to guess.
+///
+/// Use an [`Estimator`] to estimate several passwords with the same words, or to change the
+/// reference year.
+#[must_use]
+pub fn zxcvbn<'p>(password: &'p str, user_inputs: &[&str]) -> Estimate<'p> {
+    Estimator::new(user_inputs).estimate(password)
+}
+
+/// Estimates the strength of passwords.
+#[derive(Clone, Debug)]
+pub struct Estimator {
+    user_inputs: UserInputs,
+    reference_year: i32,
+}
+
+impl Estimator {
+    /// Reference year of a new estimator.
+    pub const DEFAULT_REFERENCE_YEAR: i32 = 2026;
+
+    /// Creates an estimator that knows some words, see [`zxcvbn`].
+    #[must_use]
+    pub fn new(user_inputs: &[&str]) -> Self {
+        Estimator {
+            user_inputs: UserInputs::new(user_inputs),
+            reference_year: Self::DEFAULT_REFERENCE_YEAR,
+        }
+    }
+
+    /// Sets the year from which attackers try dates, starting with the closest ones.
+    ///
+    /// This should be about the current year, but a few years have little effect: the 20 closest
+    /// years are considered as easy to guess as each other.
+    #[must_use]
+    pub fn reference_year(mut self, year: i32) -> Self {
+        self.reference_year = year;
+        self
+    }
+
+    /// Estimates the strength of a password.
+    #[must_use]
+    pub fn estimate<'p>(&self, password: &'p str) -> Estimate<'p> {
+        let (offsets, characters): (Vec<usize>, Vec<char>) =
+            password.char_indices().take(MAX_LEN).unzip();
+        let offset = |index: usize| offsets.get(index).copied();
+
+        let scoring::Estimate { guesses, parts } =
+            scoring::estimate(&characters, &self.user_inputs, self.reference_year);
+        let end = password
+            .char_indices()
+            .nth(characters.len())
+            .map_or(password.len(), |(i, _)| i);
+        let matches = parts
+            .into_iter()
+            .map(|part| {
+                let start = offset(part.found.start).unwrap_or(end);
+                let range = start..offset(part.found.end).unwrap_or(end);
+                Match {
+                    token: &password[range.clone()],
+                    range,
+                    pattern: part.found.pattern,
+                    guesses: part.guesses,
+                }
+            })
+            .collect();
+        Estimate { guesses, matches }
+    }
+}
+
+impl Default for Estimator {
+    fn default() -> Self {
+        Self::new(&[])
+    }
+}
+
+/// The strength of a password.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct Estimate<'p> {
+    guesses: f64,
+    matches: Vec<Match<'p>>,
+}
+
+impl<'p> Estimate<'p> {
+    /// Number of guesses needed to find the password.
+    #[must_use]
+    pub fn guesses(&self) -> f64 {
+        self.guesses
+    }
+
+    /// Overall strength of the password.
+    #[must_use]
+    pub fn score(&self) -> Score {
+        Score::from_guesses(self.guesses)
+    }
+
+    /// Time needed to find the password.
+    #[must_use]
+    pub fn crack_time(&self, attack: Attack) -> CrackTime {
+        CrackTime::new(self.guesses, attack)
+    }
+
+    /// Advice to choose a better password, or `None` if it is strong enough: if its score is more
+    /// than [`Score::Two`].
+    #[must_use]
+    pub fn feedback(&self) -> Option<Feedback> {
+        Feedback::new(self.score(), &self.matches)
+    }
+
+    /// The consecutive parts of the password, in the way that makes it the easiest to guess.
+    #[must_use]
+    pub fn matches(&self) -> &[Match<'p>] {
+        &self.matches
+    }
+}
+
+/// A part of a password.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[non_exhaustive]
+pub struct Match<'p> {
+    /// The part of the password.
+    pub token: &'p str,
+    /// Position of the part in the password, in bytes.
+    pub range: Range<usize>,
+    /// What makes this part easy to guess.
+    pub pattern: Pattern,
+    /// Number of guesses needed to find this part.
+    pub guesses: f64,
+}

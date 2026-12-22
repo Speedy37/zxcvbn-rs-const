@@ -1,0 +1,23 @@
+[package]
+name = "zxcvbn-rs-const"
+version = "0.1.0"
+description = "Password strength estimator based on Dropbox's zxcvbn, with dictionaries compiled into static tables."
+license = "MIT"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+exclude = ["/reference", "/tests"]
+
+[features]
+# Implements `Serialize` for the results
+serde = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
+
+[package.metadata.docs.rs]
+all-features = true
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

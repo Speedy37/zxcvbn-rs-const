@@ -1,0 +1,196 @@
+//! Finds the easiest way to guess a password: the sequence of matches that needs the fewest guesses.
+
+mod guesses;
+mod score;
+
+pub use score::Score;
+
+use crate::matching::{self, Match, Pattern, UserInputs};
+use alloc::vec::Vec;
+
+/// Guesses that an attacker makes with short sequences before trying longer ones.
+const MIN_GUESSES_BEFORE_GROWING_SEQUENCE: f64 = 10_000.0;
+
+/// What is needed to guess a password.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Estimate {
+    pub(crate) guesses: f64,
+    /// Consecutive parts that make up the whole password.
+    pub(crate) parts: Vec<Part>,
+}
+
+/// A part of a password, and the guesses it needs.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Part {
+    pub(crate) found: Match,
+    pub(crate) guesses: f64,
+}
+
+/// Estimates the guesses needed to find a password.
+pub(crate) fn estimate(
+    password: &[char],
+    user_inputs: &UserInputs,
+    reference_year: i32,
+) -> Estimate {
+    let parts = matching::find_matches(password, user_inputs, reference_year)
+        .into_iter()
+        .map(|found| {
+            let guesses = guesses::of_match(&found, password, user_inputs, reference_year);
+            Part { found, guesses }
+        })
+        .collect();
+    easiest_sequence(password.len(), parts)
+}
+
+/// The best sequence of a given length found for the start of a password.
+#[derive(Clone, Copy)]
+struct Best<'a> {
+    /// Number of parts of the sequence.
+    len: usize,
+    /// The last part, or `None` if it is found by brute force.
+    last: Option<&'a Part>,
+    /// Start of the last part.
+    start: usize,
+    /// Product of the guesses of all the parts.
+    product: f64,
+    /// Guesses for the sequence.
+    guesses: f64,
+}
+
+/// Finds the consecutive parts that need the fewest guesses, filling the gaps with brute force.
+///
+/// For a sequence of `n` parts, an attacker who does not know their order needs up to
+/// `n! * product(guesses of each part)`, after having tried the shorter sequences:
+/// `MIN_GUESSES_BEFORE_GROWING_SEQUENCE ^ (n - 1)`.
+///
+/// This goes through the ends of the parts from left to right. The best sequences for an end are
+/// those for the start of a part, followed by this part.
+fn easiest_sequence(password_len: usize, mut parts: Vec<Part>) -> Estimate {
+    // stable: the order of the matches that cover the same characters is significant
+    parts.sort_by_key(|part| (part.found.end, part.found.start));
+
+    // for each end, the best sequences by increasing length
+    let mut best: Vec<Vec<Best>> = Vec::with_capacity(password_len + 1);
+    best.push(Vec::new());
+    for (end, parts) in (1..=password_len).map(|end| (end, ending_at(&parts, end))) {
+        let mut sequences = Vec::new();
+        for part in parts {
+            let start = part.found.start;
+            add_part(
+                &mut sequences,
+                Some(part),
+                start,
+                part.guesses,
+                &best[start],
+            );
+        }
+        for start in 0..end {
+            // two brute force parts in a row are always worse than a single one
+            let previous = best[start].iter().filter(|best| best.last.is_some());
+            let guesses = guesses::of_brute_force(end - start);
+            add_part(&mut sequences, None, start, guesses, previous);
+        }
+        best.push(sequences);
+    }
+
+    let easiest = |end: usize| {
+        best[end]
+            .iter()
+            .min_by(|a, b| a.guesses.total_cmp(&b.guesses))
+    };
+    let Some(mut last) = easiest(password_len) else {
+        return Estimate {
+            guesses: 1.0,
+            parts: Vec::new(),
+        };
+    };
+    let guesses = last.guesses;
+    let mut sequence = Vec::new();
+    let mut end = password_len;
+    loop {
+        sequence.push(last.last.cloned().unwrap_or_else(|| Part {
+            found: Match {
+                start: last.start,
+                end,
+                pattern: Pattern::BruteForce,
+            },
+            guesses: guesses::of_brute_force(end - last.start),
+        }));
+        end = last.start;
+        // there is one for each sequence that was extended, and none at the start of the password
+        let Some(previous) = best[end].iter().find(|best| best.len == last.len - 1) else {
+            break;
+        };
+        last = previous;
+    }
+    sequence.reverse();
+    Estimate {
+        guesses,
+        parts: sequence,
+    }
+}
+
+/// The parts that end at `end`, `parts` being sorted by end.
+fn ending_at(parts: &[Part], end: usize) -> &[Part] {
+    let from = parts.partition_point(|part| part.found.end < end);
+    let to = parts.partition_point(|part| part.found.end <= end);
+    &parts[from..to]
+}
+
+/// Adds to `sequences` those made of a previous one followed by a part, if they are better than
+/// those that are not longer.
+fn add_part<'a, 'b: 'a>(
+    sequences: &mut Vec<Best<'b>>,
+    part: Option<&'b Part>,
+    start: usize,
+    part_guesses: f64,
+    previous: impl IntoIterator<Item = &'a Best<'b>>,
+) {
+    let mut add = |previous_len: usize, previous_product: f64| {
+        let len = previous_len + 1;
+        let product = part_guesses * previous_product;
+        let guesses =
+            factorial(len) * product + power(MIN_GUESSES_BEFORE_GROWING_SEQUENCE, previous_len);
+        let not_longer = sequences.partition_point(|best| best.len <= len);
+        if sequences[..not_longer]
+            .iter()
+            .any(|best| best.guesses <= guesses)
+        {
+            return;
+        }
+        let new = Best {
+            len,
+            last: part,
+            start,
+            product,
+            guesses,
+        };
+        match sequences[..not_longer].last_mut() {
+            Some(best) if best.len == len => *best = new,
+            _ => sequences.insert(not_longer, new),
+        }
+    };
+    if start == 0 {
+        add(0, 1.0);
+    }
+    for best in previous {
+        add(best.len, best.product);
+    }
+}
+
+fn factorial(n: usize) -> f64 {
+    (2..=n).map(to_f64).product()
+}
+
+// `powi` is not available without the standard library
+fn power(base: f64, exponent: usize) -> f64 {
+    (0..exponent).map(|_| base).product()
+}
+
+#[expect(clippy::cast_precision_loss, reason = "lengths and ranks are small")]
+fn to_f64(n: usize) -> f64 {
+    n as f64
+}
+
+#[cfg(test)]
+mod tests;

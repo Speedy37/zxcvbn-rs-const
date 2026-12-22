@@ -1,0 +1,93 @@
+// Writes tests/fixtures from the original JavaScript implementation.
+// zxcvbn.js is dist/zxcvbn.js of https://github.com/dropbox/zxcvbn, unmodified.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+
+const REFERENCE_YEAR = 2026;
+const PASSWORD_COUNT = 1500;
+
+// The bundle ends by returning its main module, number 4. Return its `require` instead,
+// to reach the other modules.
+const source = fs.readFileSync(path.join(__dirname, 'zxcvbn.js'), 'utf8');
+const patched = source.replace('},{},[4])(4)', '},{},[4])');
+if (patched === source) throw new Error('unexpected zxcvbn.js');
+const bundle = { exports: {} };
+new Function('module', 'exports', patched)(bundle, bundle.exports);
+const [graphs, , lists, zxcvbn, matching, scoring] = [1, 2, 3, 4, 5, 6].map((i) => bundle.exports(i));
+scoring.REFERENCE_YEAR = REFERENCE_YEAR;
+
+for (const [name, words] of Object.entries(lists)) {
+  const file = name === 'english_wikipedia' ? 'english_wiki' : name;
+  const data = fs.readFileSync(path.join(root, 'data', `${file}.txt`), 'utf8');
+  if (data !== words.join('\n') + '\n') throw new Error(`data/${file}.txt differs`);
+}
+
+// mulberry32, for the same passwords every time
+let seed = 1;
+function random(n) {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) % n;
+}
+const pick = (array) => array[random(array.length)];
+
+const FRAGMENTS = [
+  'qwerty', 'zxcvbn', 'aoeu', 'QWE', 'TyU', 'mnbv', ')(*', '7894', '159', '/*-',
+  '1991', '2024', '2031', '1899', '11/20/91', '1-1-1999', '111504', '3 4 2001', '13.13.13',
+  'aaa', 'abcabc', 'aabaab', '0123', 'zyx', 'aceg', 'ZYX', '4bc', '{0', '$5', '|1', '%', ' ', 'é', '日本',
+];
+const VARIATIONS = [
+  (word) => word,
+  (word) => word,
+  (word) => word[0].toUpperCase() + word.slice(1),
+  (word) => word.toUpperCase(),
+  (word) => word.slice(0, -1) + word.slice(-1).toUpperCase(),
+  (word) => [...word].reverse().join(''),
+  (word) => word.replace(/a/g, '4').replace(/e/g, '3').replace(/o/g, '0'),
+  (word) => word.replace(/a/g, '@').replace(/i/g, '1').replace(/s/g, '$').replace(/l/g, '1'),
+];
+const PARTS = [
+  () => pick(VARIATIONS)(pick(pick(Object.values(lists)))),
+  () => pick(VARIATIONS)(pick(pick(Object.values(lists)))),
+  () => pick(FRAGMENTS),
+  () => String.fromCharCode(33 + random(94)),
+];
+const passwords = new Set(['', 'a', 'password', 'Password', 'PASSWORD', 'p4$$w0rd', 'drowssap', 'aaaaaaaa']);
+while (passwords.size < PASSWORD_COUNT) {
+  passwords.add(Array.from({ length: 1 + random(4) }, () => pick(PARTS)()).join(''));
+}
+
+// Every property of a match but those that scoring adds, and the nested analysis of repeats.
+const SCORED = [
+  'guesses', 'guesses_log10', 'base_guesses', 'uppercase_variations', 'l33t_variations',
+  'base_matches', 'regex_match',
+];
+const describe = (match) =>
+  Object.fromEntries(Object.entries(match).filter(([key]) => !SCORED.includes(key)));
+
+// The original looks words up in plain objects, so it finds the properties that all objects have,
+// like `constructor`, in every dictionary and without a rank: do not reproduce this.
+const isValid = (password) =>
+  [password, [...password].reverse().join('')].every((p) => !/constructor|__proto__/i.test(p));
+
+const results = [...passwords].filter(isValid).map((password, i) => {
+  const user_inputs = i % 5 === 0 ? ['Alice', 'acme', 'qwerty'] : [];
+  // before `zxcvbn`, which adds properties to the matches
+  matching.set_user_input_dictionary(user_inputs.map((word) => word.toLowerCase()));
+  const matches = matching.omnimatch(password).map(describe);
+  const { guesses, score, feedback, crack_times_display, sequence } = zxcvbn(password, user_inputs);
+  return JSON.stringify({
+    password, user_inputs, guesses, score, feedback, crack_times_display,
+    sequence: sequence.map(({ pattern, i, j, guesses }) => ({ pattern, i, j, guesses })),
+    matches,
+  });
+});
+
+const fixtures = path.join(root, 'tests', 'fixtures');
+fs.mkdirSync(fixtures, { recursive: true });
+fs.writeFileSync(path.join(fixtures, 'keyboards.json'), JSON.stringify(graphs) + '\n');
+fs.writeFileSync(path.join(fixtures, 'results.jsonl'), results.join('\n') + '\n');
+console.log(`${results.length} passwords, reference year ${REFERENCE_YEAR}`);
