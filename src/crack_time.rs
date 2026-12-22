@@ -39,7 +39,7 @@ impl CrackTime {
 
     /// Number of seconds.
     #[must_use]
-    pub fn as_secs(self) -> f64 {
+    pub fn as_secs_f64(self) -> f64 {
         self.seconds
     }
 }
