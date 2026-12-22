@@ -1,0 +1,4 @@
+# the same line endings on all systems, as word lists and fixtures are compared exactly
+* text=auto eol=lf
+/reference/zxcvbn.js -text linguist-vendored
+/tests/fixtures/* linguist-generated

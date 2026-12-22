@@ -6,7 +6,7 @@ license = "MIT"
 edition = "2024"
 rust-version = "1.85"
 publish = false
-exclude = ["/reference", "/tests"]
+exclude = ["/.*", "/reference", "/tests"]
 
 [features]
 # Implements `Serialize` for the results
